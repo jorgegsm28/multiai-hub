@@ -1,16 +1,17 @@
 {
   "manifest_version": 3,
   "name": "MultiAI Hub",
-  "version": "3.6.0",
-  "version_name": "3.6.0",
-  "description": "Compare respostas de cinco IAs em paralelo, usando suas próprias sessões autenticadas.",
+  "version": "4.0.0",
+  "version_name": "4.0.0",
+  "description": "Compare IAs nativas e personalizadas usando suas sessões autenticadas.",
   "minimum_chrome_version": "120",
   "permissions": [
     "storage",
     "unlimitedStorage",
     "clipboardWrite",
     "contextMenus",
-    "alarms"
+    "alarms",
+    "scripting"
   ],
   "host_permissions": [
     "https://chatgpt.com/*",
@@ -50,6 +51,7 @@
         "https://www.grok.com/*"
       ],
       "js": [
+        "custom-config.js",
         "bridge.js",
         "engine.js"
       ],
@@ -62,6 +64,6 @@
     "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'; frame-src 'none'"
   },
   "optional_host_permissions": [
-    "https://api.github.com/*"
+    "https://*/*"
   ]
 }

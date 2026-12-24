@@ -7,7 +7,7 @@ const MultiAIChrome=(()=>{
   let seq=0, role=null, scheduled=false, chain=Promise.resolve(), failure=null;
   let initialized=false, early=[];
   const menus=new Map();
-  let active=false;
+  let active=false, workerReady=false;
   function tracked(k){return typeof k==='string'&&k.startsWith(prefix);}
   function errorText(e){return String(e?.message||e);}
   function showError(e){
@@ -117,13 +117,16 @@ const MultiAIChrome=(()=>{
   };
   function registerMenu(name,cb){menus.set(name,cb);}
   chrome.runtime.onMessage.addListener((msg,_sender,reply)=>{
+    if(msg?.type==='multiAI:ping'){
+      reply({ok:true,active:active&&initialized&&!failure,role,worker:workerReady});return;
+    }
     if(msg?.type!=='multiAI:diagnostic')return;
     const cb=menus.get('MultiAI: copiar diagnóstico do provedor');
     if(!cb)return;
     Promise.resolve().then(cb).then(()=>reply({ok:true}),e=>reply({ok:false,error:errorText(e)}));
     return true;
   });
-  return {ready,hubPage,get role(){return role;},get,set,del,list,listen,unlisten,openWorker,openLink,clipboard,registerMenu,pageState,flush,showError};
+  return {ready,hubPage,markWorkerReady(){workerReady=true;},ensureWorker:async(provider,hub,token)=>{await flush();return message('multiAI:ensureWorker',{provider,hub,token});},get role(){return role;},get,set,del,list,listen,unlisten,openWorker,openLink,clipboard,registerMenu,pageState,flush,showError};
 })();
 const GM_getValue=MultiAIChrome.get;
 const GM_setValue=MultiAIChrome.set;

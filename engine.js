@@ -6,7 +6,7 @@
     // CONFIGURAÇÕES
     // ==========================================
 
-    const VERSION = '3.6.0';
+    const VERSION = '4.0.0';
     const MAX_FILES = 5;
     const MAX_TOTAL_MB = 10;
     const MAX_IMAGE_MB = 3;
@@ -280,9 +280,11 @@
         }
     };
 
+    Object.assign(P, MultiAICustom.read(GM_getValue(MultiAICustom.key, [])));
     const ids = Object.keys(P);
+    const safeName = id => P[id].name.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
-    const provider = ids.find(
+    const provider = MultiAIChrome.role?.provider || ids.find(
         id => (P[id].hosts || [P[id].host]).includes(location.hostname)
     );
 
@@ -1989,7 +1991,7 @@
     // ==========================================
 
     function editable(p) {
-        return find(p.input, el =>
+        const acceptable = el =>
             visible(el) &&
             !el.disabled &&
             !el.readOnly &&
@@ -2001,8 +2003,22 @@
                 el.tagName === 'TEXTAREA' ||
                 el.tagName === 'INPUT' ||
                 el.isContentEditable
-            )
-        );
+            );
+        const exact = find(p.input, acceptable);
+        if (exact || !p.custom) return exact;
+        // Recover a changed composer only when a single safe candidate exists.
+        const candidates = qs(document, 'textarea, [contenteditable="true"][role="textbox"], [contenteditable="true"]')
+            .filter(el => acceptable(el) && !el.closest('nav, aside, header, [role="dialog"], [role="search"], [contenteditable="false"]') &&
+                !el.parentElement?.closest('[contenteditable="true"]'));
+        const buttons = [...new Set(p.send.flatMap(selector => qs(document, selector)))].filter(visible);
+        if (candidates.length !== 1 || buttons.length !== 1) return null;
+        const editor = candidates[0];
+        // Require a nearby configured send control, even if disabled while empty.
+        let scope = editor.parentElement;
+        for (let depth = 0; scope && scope !== document.body && depth < 8; depth++, scope = scope.parentElement) {
+            if (scope.contains(buttons[0])) return editor;
+        }
+        return null;
     }
 
     function stopControl(p) {
@@ -2129,7 +2145,7 @@
     }
 
     function robustEditor32(p) {
-        return p===P.chatgpt || p===P.claude || p===P.grok;
+        return p===P.chatgpt || p===P.claude || p===P.grok || p.custom;
     }
 
     async function writePrompt32(p, prompt, valid) {
@@ -2534,6 +2550,7 @@
 
     function startWorker({ hub, token, provider: id }) {
         const p = P[id];
+        MultiAIChrome.markWorkerReady();
 
         const k = type => key(hub, id, type);
 
@@ -2543,7 +2560,7 @@
 
         const mediaPrefix = k('media.');
 
-        const active = () => get(k('config'))?.token === token;
+        const active = () => get(k('config'))?.token === token && (!p.custom || !!MultiAICustom.read(get(MultiAICustom.key,[]))[id]);
 
         let busy = false;
         let downloading = false;
@@ -3067,7 +3084,7 @@
                 );
 
                 if (!input) {
-                    throw Error('Campo não encontrado. Confira o login.');
+                    throw Error(p.custom ? 'Campo de mensagem não identificado com segurança. Confira os seletores da IA personalizada.' : 'Campo não encontrado. Confira o login.');
                 }
 
                 if (stopControl(p)) {
@@ -3813,7 +3830,7 @@
                                     value="${id}"
                                     checked
                                 >
-                                ${P[id].name}
+                                ${safeName(id)}
                             </label>
                         `).join('')}
                     </div>
@@ -3822,6 +3839,7 @@
                         <button id="mic" type="button" aria-label="Começar ou parar ditado" aria-pressed="false" title="Dite uma mensagem para todas as IAs selecionadas">🎙 Ditar</button>
                         <button id="mic-cancel" type="button" hidden>Cancelar ditado</button>
                         <button id="attach">📎 Anexar</button>
+                        <button id="custom-manage">+ Adicionar / gerenciar IA</button>
                         <button id="connect">Conectar</button>
                         <button id="clear">Limpar</button>
                         <button id="clean-mermaid" hidden>Remover CSS Mermaid</button>
@@ -4461,10 +4479,11 @@
                         '.choose input[type="checkbox"]'
                     )
                 ) {
-                    el.checked = saved.includes(el.value);
+                    el.checked = saved.includes(el.value) || (P[el.value].custom && !MultiAIChrome.pageState.getItem(N + 'seen.' + el.value));
                 }
             }
             MultiAIChrome.pageState.setItem(N + 'providers28','1');
+            for(const id of ids) if(P[id].custom) MultiAIChrome.pageState.setItem(N+'seen.'+id,'1');
 
         } catch {}
 
@@ -4745,7 +4764,19 @@
             deletePrefix(key(hub, id, 'media.'));
         }
 
-        function connect(id, force = false) {
+        async function connect(id, force = false) {
+            if (P[id].custom && !force && config(id)?.token) {
+                if (connectTasks[id]) return connectTasks[id];
+                const token = config(id).token;
+                const task = MultiAIChrome.ensureWorker(id, hub, token)
+                    .then(r => !r.missing ? true : null)
+                    .catch(error => { notice.textContent = error.message; return false; })
+                    .finally(() => { delete connectTasks[id]; render(); });
+                connectTasks[id] = task;
+                const recovered = await task;
+                if (recovered !== null) return recovered;
+                return connect(id, true);
+            }
             if (connectTasks[id]) return connectTasks[id];
             if (
                 !force &&
@@ -4920,7 +4951,7 @@
                 <div class="cardhead">
                     <div class="model">
                         <span class="dot"></span>
-                        ${P[id].name}
+                        ${safeName(id)}
                     </div>
                     <span class="status"></span>
                 </div>
@@ -5191,6 +5222,7 @@
                 list.some(isBusy)
             ) return;
 
+            if(files.length && list.some(id=>P[id].custom)){notice.textContent='IAs personalizadas ainda não suportam anexos. Desmarque-as para enviar arquivos.';return;}
             const batch = uid();
 
             preparing = true;
@@ -5317,6 +5349,10 @@
             answerReviews(false);
         };
 
+        $('#custom-manage').onclick = () => {
+            if(preparing || recording33 || ids.some(isBusy)) {notice.textContent='Aguarde o fim dos envios.';return;}
+            chrome.tabs.create({url:chrome.runtime.getURL('custom.html')});
+        };
         $('#connect').onclick = () => {
             if (!selected().length) {
 

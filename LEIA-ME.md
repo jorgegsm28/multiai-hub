@@ -1,45 +1,25 @@
-# MultiAI Hub — extensão Chrome 3.6.0
-Continuação da série MultiAI Hub 3.x em Manifest V3.
+# MultiAI Hub 4.0.0
 
-## Instalação gratuita no Chrome, sem Tampermonkey
-1. Extraia o ZIP para uma pasta permanente, por exemplo Documentos/MultiAI-Hub.
-2. Se o script MultiAI Hub estiver instalado no Tampermonkey, desative apenas esse script. Não é necessário desinstalar o Tampermonkey.
-3. Na barra de endereços do Chrome, digite chrome://extensions e pressione Enter.
-4. Ative o **Modo do desenvolvedor**.
-5. Clique em **Carregar sem compactação** e selecione a pasta extraída que contém o manifest.json.
-6. Abra o menu de extensões (peça de quebra-cabeça) e fixe o MultiAI Hub.
-7. Clique no ícone MultiAI Hub (ou reabra o painel existente).
-8. Selecione as IAs, clique em **Conectar** e confira o login em cada aba aberta. Envie primeiro uma mensagem curta.
+A versão inclui um **recurso experimental** de cadastro de IAs personalizadas. Para a instalação e a atualização, leia o [Manual ilustrado (PDF)](Manual-de-Instalacao-MultiAI-Hub.pdf) e o [README](README.md).
 
-Se uma versão anterior estiver ativa em abas já abertas, atualize essas abas depois de desativar o userscript. O Hub abre suas próprias abas de trabalho; abas pessoais não são utilizadas automaticamente. Mantenha as abas de trabalho abertas para receber as respostas.
+## Configurar uma IA personalizada
 
-## Recursos preservados
-- ChatGPT, Gemini, DeepSeek, Claude e Grok, em paralelo.
-- Captura de respostas, texto formatado, imagens, tabelas, matemática, código, componentes visuais e Mermaid, conforme as possibilidades do motor 3.x.
-- Anexos e solicitações de download na conversa original.
-- Ditado pt-BR, local quando o navegador oferece o recurso; ditado on-line opcional com consentimento.
-- Sem servidores próprios, APIs pagas, chaves ou assinatura do Hub.
-- Os limites e planos próprios de cada provedor continuam válidos.
+1. Abra o Hub e clique em **+ Adicionar / gerenciar IA**.
+2. Informe o nome e a URL HTTPS e clique em **Abrir seleção visual**. Autorize somente o domínio que deseja integrar.
+3. Na aba aberta, faça login diretamente no serviço e abra uma conversa de teste com uma resposta existente, sem dados pessoais.
+4. Volte ao gerenciador e clique em **Iniciar seleção na aba aberta**.
+5. Siga as etapas na página: selecione o campo de mensagem, o botão de envio, o bloco de resposta e, se visível, o botão de parada. Se não houver botão de parada, pule essa etapa.
+6. Volte ao gerenciador, confira os seletores identificados e clique em **Salvar integração**. Clique em **Recarregar Hub** somente quando não houver envio ativo.
+7. Selecione apenas a nova IA, clique em **Conectar** e envie uma mensagem de teste. Faça novos envios consecutivos para verificar se cada resposta corresponde ao prompt mais recente, sem histórico ou elementos da página misturados.
 
-## Diagnóstico
-Em uma aba de um dos cinco provedores, clique com o botão direito no ícone da extensão e escolha “Copiar diagnóstico MultiAI nesta aba”. O diagnóstico descreve seletores e contagens, sem copiar o conteúdo das conversas. Se não funcionar, recarregue a aba após instalar a extensão.
+Para alterar a seleção, use **Reconfigurar** no gerenciador. Para excluir a integração, use **Remover** e recarregue o painel. Remover uma integração não revoga automaticamente a permissão de domínio; faça isso nos controles do Chrome, se desejar.
 
-## Atualização
-Guarde a pasta da extensão. Para atualizar, substitua os arquivos por uma versão mais recente e clique em Recarregar na página chrome://extensions. Recarregue o Hub. Reconecte os provedores e não atualize durante um envio.
+## Limitações
 
-## Limites
-A extensão depende das interfaces web dos provedores. Uma alteração nessas páginas pode exigir ajustes. Alguns elementos interativos e mapas podem ser exibidos como representações estáticas ou exigir a aba original. A extensão não executa código gerado pelas IAs. O suporte a ditado e a arquivos de áudio não é universal.
-A instalação local é gratuita; não há publicação na Chrome Web Store nesta versão. Para instalar em outro computador, basta repetir as etapas com o ZIP.
-Esta versão inclui correção de captura do gráfico do Gemini; falta validar ponta a ponta em um Chrome real. O PDF aprovado ilustra a versão 1.0.0; o procedimento de instalação permanece o mesmo.
+- Seletores heurísticos podem falhar; páginas com iframe, Shadow DOM fechado ou editores especiais podem não funcionar.
+- As IAs personalizadas não suportam anexos nesta versão; desmarque-as para enviar arquivos às IAs nativas.
+- A captura rica das IAs personalizadas não foi validada de forma abrangente.
+- O assistente de configuração não envia uma mensagem automaticamente.
+- Confirme login, domínio e captura em sua própria sessão antes de utilizar conteúdo importante.
 
-
-## Verificar atualizações pelo GitHub (3.6.0)
-O botão **Atualizações**, no topo do Hub, abre o verificador.
-1. O repositório oficial é jorgegsm28/multiai-hub.
-2. Abra "Ver lançamentos no GitHub" para consultar as versões publicadas. Não informe tokens de acesso à extensão.
-3. Para receber avisos de versões públicas, clique em **Ativar consulta** e autorize o acesso à API pública do GitHub. A consulta ocorre a cada seis horas e também pode ser solicitada manualmente.
-4. Se houver versão estável mais recente, o Hub mostra um aviso e o link do ZIP correspondente, quando publicado.
-5. Espere os envios terminarem. Baixe e extraia o ZIP na mesma pasta da extensão instalada, substituindo os arquivos. Em chrome://extensions, clique em **Recarregar** no cartão do MultiAI Hub. Feche/reabra o Hub e reconecte os provedores.
-6. Para parar a consulta, clique em **Desativar consulta**.
-
-A extensão é distribuída gratuitamente pelo GitHub. Os planos e limites de cada IA são independentes.
+Não é necessário remover a extensão antiga para atualizar. Use a mesma pasta e o botão **Recarregar** do Chrome, conforme o manual.

@@ -1,6 +1,6 @@
 'use strict';
 
-importScripts('update-config.js','update-common.js','updates.js');
+importScripts('custom-config.js','update-config.js','update-common.js','updates.js');
 
 const PREFIX='multiai.v18.';
 const HUB_URL=chrome.runtime.getURL('hub.html');
@@ -16,15 +16,16 @@ const roleKey=id=>'worker:'+id;
 const configKey=r=>PREFIX+r.hub+'.'+r.provider+'.config';
 const heartbeatKey=r=>PREFIX+r.hub+'.'+r.provider+'.heartbeat';
 const isHub=s=>s.id===chrome.runtime.id&&s.url===HUB_URL&&(s.frameId===0||s.frameId===undefined)&&Number.isInteger(s.tab?.id);
-function isProvider(s,r) {
-  try {const u=new URL(s.url);return s.id===chrome.runtime.id&&s.frameId===0&&u.protocol==='https:'&&PROVIDERS[r.provider]?.hosts.includes(u.hostname);}
+async function lookupProvider(id){return (Object.hasOwn(PROVIDERS,id)?PROVIDERS[id]:null) || MultiAICustom.read((await chrome.storage.local.get(MultiAICustom.key))[MultiAICustom.key])[id];}
+async function isProvider(s,r) {
+  try {const u=new URL(s.url);return s.id===chrome.runtime.id&&s.frameId===0&&u.protocol==='https:'&&(await lookupProvider(r.provider))?.hosts.includes(u.hostname);}
   catch{return false;}
 }
 async function roleFor(sender){
   if(!Number.isInteger(sender.tab?.id))return null;
   const key=roleKey(sender.tab.id);
   const role=(await chrome.storage.session.get(key))[key];
-  if(!role||!isProvider(sender,role))return null;
+  if(!role||!await isProvider(sender,role))return null;
   const config=(await chrome.storage.local.get(configKey(role)))[configKey(role)];
   return config?.token===role.token?role:null;
 }
@@ -67,20 +68,67 @@ chrome.contextMenus.onClicked.addListener((info,tab)=>{
 async function openWorker(message,sender){
   if(!isHub(sender))throw Error('Origem não autorizada.');
   const role={hub:message.hub,provider:message.provider,token:message.token};
-  if(!validId(role.hub)||!validId(role.token)||!Object.hasOwn(PROVIDERS,role.provider))throw Error('Conexão inválida.');
+  const provider=await lookupProvider(role.provider);
+  if(!validId(role.hub)||!validId(role.token)||!provider)throw Error('Conexão inválida.');
+  if(provider.custom){
+    const origin='https://'+provider.host+'/*';
+    if(!await chrome.permissions.contains({origins:[origin]}))throw Error('Permissão do site não concedida.');
+    const scriptId='custom-host-'+Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(provider.host)))).map(x=>x.toString(16).padStart(2,'0')).join('');
+    const native=Object.values(PROVIDERS).some(p=>p.hosts.includes(provider.host));
+    if(!native && !(await chrome.scripting.getRegisteredContentScripts({ids:[scriptId]})).length){
+      await chrome.scripting.registerContentScripts([{id:scriptId,matches:[origin],js:['custom-config.js','bridge.js','engine.js'],runAt:'document_start',persistAcrossSessions:true}]);
+    }
+  }
   const config=(await chrome.storage.local.get(configKey(role)))[configKey(role)];
   if(config?.token!==role.token)throw Error('Conexão não registrada.');
   // Registra o papel antes de navegar: nenhum token vai na URL do provedor.
   const tab=await chrome.tabs.create({url:'about:blank',active:false,openerTabId:sender.tab.id});
   try {
     await chrome.storage.session.set({[roleKey(tab.id)]:role});
-    await chrome.tabs.update(tab.id,{url:PROVIDERS[role.provider].url});
+    await chrome.tabs.update(tab.id,{url:provider.url});
     return {tabId:tab.id};
   } catch(e) {
     await chrome.storage.session.remove(roleKey(tab.id)).catch(()=>{});
     await chrome.tabs.remove(tab.id).catch(()=>{});
     throw e;
   }
+}
+// Recupera somente uma aba já vinculada ao mesmo Hub, provedor e token.
+const recovering=new Map();
+async function ensureWorker(message,sender){
+  if(!isHub(sender))throw Error('Origem não autorizada.');
+  const {hub,provider,token}=message;
+  const role={hub,provider,token};
+  const p=await lookupProvider(provider);
+  if(!validId(hub)||!validId(token)||!p?.custom)throw Error('Conexão personalizada inválida.');
+  if((await chrome.storage.local.get(configKey(role)))[configKey(role)]?.token!==token)throw Error('Conexão expirada.');
+  const lock=hub+':'+provider;
+  if(recovering.has(lock))return recovering.get(lock);
+  const task=(async()=>{
+    const entries=await chrome.storage.session.get(null);
+    const matches=Object.entries(entries).filter(([k,r])=>/^worker:\d+$/.test(k)&&r?.hub===hub&&r.provider===provider&&r.token===token);
+    for(const [k] of matches){
+      const id=Number(k.slice(7));
+      const tab=await chrome.tabs.get(id).catch(()=>null);
+      if(!tab)continue;
+      let u;try{u=new URL(tab.pendingUrl||tab.url);}catch{continue;}
+      if(u.protocol!=='https:'||!p.hosts.includes(u.hostname))throw Error('A aba vinculada mudou de domínio. Reconecte manualmente.');
+      const ping=async()=>{const r=await chrome.tabs.sendMessage(id,{type:'multiAI:ping'},{frameId:0}).catch(()=>null);return r?.ok&&r.active&&r.worker&&r.role?.token===token&&r.role?.hub===hub&&r.role?.provider===provider;};
+      const wait=async(ms)=>{const end=Date.now()+ms;do{if(await ping())return true;await new Promise(r=>setTimeout(r,350));}while(Date.now()<end);return false;};
+      if(await wait(tab.status==='loading'?12000:1200))return {tabId:id,recovered:false};
+      // Só chamado antes de um novo envio, nunca para repetir um clique anterior.
+      const jobKey=PREFIX+hub+'.'+provider+'.job',resultKey=PREFIX+hub+'.'+provider+'.result';
+      const state=await chrome.storage.local.get([jobKey,resultKey]);
+      const job=state[jobKey],result=state[resultKey];
+      if(job?.token===token&&!(result?.job===job.id&&['done','error','uncertain','cancelled','timeout'].includes(result.status)))throw Error('Envio anterior sem confirmação. Confira a aba antes de reconectar.');
+      await chrome.tabs.reload(id);
+      if(await wait(18000))return {tabId:id,recovered:true};
+      throw Error('A aba existente não respondeu após recarregar. Confira a permissão e o login.');
+    }
+    return {missing:true};
+  })();
+  recovering.set(lock,task);
+  try{return await task;}finally{recovering.delete(lock);}
 }
 // Recupera apenas o PNG/artefato visual de um job Gemini ativo.
 // Nenhum cookie, token de conta ou credencial é enviado.
@@ -130,6 +178,7 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
   (async()=>{
     switch(message.type){
       case 'multiAI:role': return {role:await roleFor(sender)};
+      case 'multiAI:ensureWorker': return await ensureWorker(message,sender);
       case 'multiAI:openWorker': return await openWorker(message,sender);
       case 'multiAI:geminiArtifact35': return await geminiArtifact35(message,sender);
       case 'multiAI:openLink': {
