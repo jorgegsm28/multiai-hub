@@ -44,7 +44,6 @@ Se o Chrome não carregar a extensão, confira a pasta que contém `manifest.jso
 
 - [Procedimento para IAs personalizadas](LEIA-ME.md)
 - [Privacidade e permissões](PRIVACIDADE.md)
-- [Manual antigo (referência)](Manual-de-Instalacao-v3.6-referencia.pdf)
 
 ## Histórico
 
