@@ -1,4 +1,4 @@
-# MultiAI Hub 4.0.0
+# MultiAI Hub 4.1.0
 
 A versão inclui um **recurso experimental** de cadastro de IAs personalizadas. Para a instalação e a atualização, leia o [Manual ilustrado (PDF)](Manual-de-Instalacao-MultiAI-Hub.pdf) e o [README](README.md).
 
@@ -10,9 +10,13 @@ A versão inclui um **recurso experimental** de cadastro de IAs personalizadas. 
 4. Volte ao gerenciador e clique em **Iniciar seleção na aba aberta**.
 5. Siga as etapas na página: selecione o campo de mensagem, o botão de envio, o bloco de resposta e, se visível, o botão de parada. Se não houver botão de parada, pule essa etapa.
 6. Volte ao gerenciador, confira os seletores identificados e clique em **Salvar integração**. Clique em **Recarregar Hub** somente quando não houver envio ativo.
-7. Selecione apenas a nova IA, clique em **Conectar** e envie uma mensagem de teste. Faça novos envios consecutivos para verificar se cada resposta corresponde ao prompt mais recente, sem histórico ou elementos da página misturados.
+7. A nova IA fica desmarcada por padrão. Selecione apenas a nova IA, clique em **Conectar** e envie uma mensagem de teste. Faça novos envios consecutivos para verificar se cada resposta corresponde ao prompt mais recente, sem histórico ou elementos da página misturados.
 
 Para alterar a seleção, use **Reconfigurar** no gerenciador. Para excluir a integração, use **Remover** e recarregue o painel. Remover uma integração não revoga automaticamente a permissão de domínio; faça isso nos controles do Chrome, se desejar.
+
+## Recuperar a conversa
+
+Use **Abrir aba** para verificar o serviço original, **Reconectar** para tentar recuperar a mesma aba e **Nova conversa** para iniciar outra. Se um envio estiver sem confirmação, verifique o site antes de reenviar.
 
 ## Limitações
 

@@ -19,12 +19,21 @@
   async function status(){
     const cfg=await settings();
     const data=(await chrome.storage.local.get(STATE))[STATE];
-    return {settings:cfg, installed:current, permitted:await permitted(), status:data?.repo===cfg.repo?data:null};
+    return {settings:cfg, installed:current, permitted:await permitted(), status:data?.repo===cfg.repo?effectiveStatus(data):null};
+  }
+  // Após instalar uma atualização, a última consulta ainda pode anunciar a versão
+  // que acabou de ser instalada. Recalcule com a versão real do manifesto.
+  function effectiveStatus(data){
+    if(!data||!['available','current'].includes(data.kind))return data;
+    const comparison=C.compare(data.version,current);
+    if(comparison===null)return data;
+    const available=comparison>0;
+    return {...data,available,kind:available?'available':'current'};
   }
   function permitted(){return chrome.permissions.contains({origins:[ORIGIN]});}
   async function badge(state){
     await chrome.action.setBadgeBackgroundColor({color:'#237d70'});
-    await chrome.action.setBadgeText({text:state?.kind==='available'?'↑':''});
+    await chrome.action.setBadgeText({text:effectiveStatus(state)?.kind==='available'?'↑':''});
   }
   async function ensureAlarm(){
     if((await settings()).enabled&&await permitted()){
@@ -64,7 +73,7 @@
     if(!cfg.enabled||!cfg.repo||!await permitted())return status();
     const old=(await chrome.storage.local.get(STATE))[STATE];
     const minAge=force?30000:interval*3600000;
-    if(old?.repo===cfg.repo&&Date.now()-old.checkedAt<minAge)return status();
+    if(old?.repo===cfg.repo&&Date.now()-old.checkedAt<minAge){await badge(old);return status();}
     if(checking?.repo===cfg.repo&&checking.rev===epoch)return checking.task;
     const task=(async()=>{
       const ctl=new AbortController(), timer=setTimeout(()=>ctl.abort(),12000);

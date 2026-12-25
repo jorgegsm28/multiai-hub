@@ -6,7 +6,7 @@
     // CONFIGURAÇÕES
     // ==========================================
 
-    const VERSION = '4.0.0';
+    const VERSION = '4.1.0';
     const MAX_FILES = 5;
     const MAX_TOTAL_MB = 10;
     const MAX_IMAGE_MB = 3;
@@ -3735,6 +3735,7 @@
                 border-top:1px solid #30343c;
             }
 
+            .cardfoot { flex-wrap:wrap; }
             .cardfoot button {
                 font-size:11px;
                 padding:5px 8px;
@@ -3828,7 +3829,7 @@
                                 <input
                                     type="checkbox"
                                     value="${id}"
-                                    checked
+                                    ${P[id].custom ? '' : 'checked'}
                                 >
                                 ${safeName(id)}
                             </label>
@@ -4464,12 +4465,12 @@
         // ======================================
 
         try {
-            const saved = JSON.parse(
-                MultiAIChrome.pageState.getItem(N + 'selected') || 'null'
-            );
+            const persisted = get(N + 'selectedProviders41', null);
+            const saved = Array.isArray(persisted) ? persisted :
+                JSON.parse(MultiAIChrome.pageState.getItem(N + 'selected') || 'null');
 
             if (Array.isArray(saved)) {
-                if (!MultiAIChrome.pageState.getItem(N + 'providers28') &&
+                if (!Array.isArray(persisted) && !MultiAIChrome.pageState.getItem(N + 'providers28') &&
                     ['chatgpt','gemini','deepseek','claude'].every(id => saved.includes(id))) {
                     for (const id of ['grok']) if (!saved.includes(id)) saved.push(id);
                 }
@@ -4479,7 +4480,7 @@
                         '.choose input[type="checkbox"]'
                     )
                 ) {
-                    el.checked = saved.includes(el.value) || (P[el.value].custom && !MultiAIChrome.pageState.getItem(N + 'seen.' + el.value));
+                    el.checked = saved.includes(el.value);
                 }
             }
             MultiAIChrome.pageState.setItem(N + 'providers28','1');
@@ -4765,55 +4766,39 @@
         }
 
         async function connect(id, force = false) {
-            if (P[id].custom && !force && config(id)?.token) {
-                if (connectTasks[id]) return connectTasks[id];
-                const token = config(id).token;
-                const task = MultiAIChrome.ensureWorker(id, hub, token)
-                    .then(r => !r.missing ? true : null)
-                    .catch(error => { notice.textContent = error.message; return false; })
-                    .finally(() => { delete connectTasks[id]; render(); });
-                connectTasks[id] = task;
-                const recovered = await task;
-                if (recovered !== null) return recovered;
-                return connect(id, true);
-            }
             if (connectTasks[id]) return connectTasks[id];
-            if (
-                !force &&
-                (
-                    heartbeat(id) ||
-                    pending[id] && now() - pending[id] < 30000
-                )
-            ) return;
+            let createdToken = null;
+            const task = (async () => {
+                const current = config(id)?.token;
+                if (!force && current) {
+                    const recovered = await MultiAIChrome.ensureWorker(id, hub, current);
+                    if (!recovered.missing) {
+                        pending[id] = 0;
+                        return true;
+                    }
+                }
 
-            const token = uid();
-
-            put(key(hub, id, 'config'), {
-                token,
-                time: now()
-            });
-
-            for (const type of [
-                'job', 'result', 'heartbeat', 'ack',
-                'uploadDecision', 'downloadRequest',
-                'downloadResult'
-            ]) {
-                del(key(hub, id, type));
-            }
-
-            clearMedia(id);
-
-            pending[id] = now();
-
-            const task = MultiAIChrome.openWorker(id, hub, token)
-                .then(() => true)
-                .catch(error => {
+                const token = createdToken = uid();
+                put(key(hub, id, 'config'), { token, time: now() });
+                for (const type of [
+                    'job', 'result', 'heartbeat', 'ack',
+                    'uploadDecision', 'downloadRequest', 'downloadResult'
+                ]) del(key(hub, id, type));
+                clearMedia(id);
+                pending[id] = now();
+                await MultiAIChrome.openWorker(id, hub, token);
+                return true;
+            })().catch(error => {
+                if (createdToken) {
                     pending[id] = 0;
-                    if (config(id)?.token === token) del(key(hub, id, 'config'));
-                    notice.textContent = 'Erro ao conectar ' + P[id].name + ': ' + error.message;
-                    return false;
-                })
-                .finally(() => { delete connectTasks[id]; render(); });
+                    if (config(id)?.token === createdToken) del(key(hub, id, 'config'));
+                }
+                notice.textContent = 'Erro ao conectar ' + P[id].name + ': ' + error.message;
+                return false;
+            }).finally(() => {
+                delete connectTasks[id];
+                render();
+            });
             connectTasks[id] = task;
             return task;
         }
@@ -4962,7 +4947,9 @@
 
                 <div class="cardfoot">
                     <button class="copy">Copiar</button>
-                    <button class="reconnect">Reconectar</button>
+                    <button class="focus-worker" title="Abrir a conversa vinculada">Abrir aba</button>
+                    <button class="reconnect" title="Recuperar a aba existente">Reconectar</button>
+                    <button class="new-chat" title="Abrir outra conversa e substituir o resultado no Hub">Nova conversa</button>
                 </div>
             `;
 
@@ -4976,6 +4963,8 @@
                 detail: card.querySelector('.detail'),
                 copy: card.querySelector('.copy'),
                 reconnect: card.querySelector('.reconnect'),
+                focusWorker: card.querySelector('.focus-worker'),
+                newChat: card.querySelector('.new-chat'),
                 answerSignature: null,
                 downloadSignature: null
             };
@@ -4993,14 +4982,27 @@
                 }
             };
 
-            cards[id].reconnect.onclick = () => {
+            cards[id].focusWorker.onclick = async () => {
+                try {
+                    const token=config(id)?.token;
+                    if(!token)throw Error('Conecte a IA primeiro.');
+                    await MultiAIChrome.focusWorker(id,hub,token);
+                } catch(error){notice.textContent=error.message;}
+            };
+            cards[id].reconnect.onclick = async () => {
                 if (preparing || isBusy(id)) return;
+                const ok=await connect(id);
+                if(ok!==false)notice.textContent=P[id].name+': conexão verificada.';
+                render();
+            };
+            cards[id].newChat.onclick = () => {
+                if (preparing || isBusy(id) || connectTasks[id]) return;
 
                 if (
                     config(id) &&
                     !confirm(
-                        'Reconectar ' + P[id].name +
-                        '? Uma nova conversa será aberta.'
+                        'Abrir uma nova conversa em ' + P[id].name +
+                        '? O resultado atual será removido do Hub; a conversa antiga ficará no site. Confira envios incertos antes de continuar.'
                     )
                 ) return;
 
@@ -5053,10 +5055,11 @@
                 cards[id].card.hidden = !list.includes(id);
             }
 
-            MultiAIChrome.pageState.setItem(
-                N + 'selected',
-                JSON.stringify(list)
-            );
+            const serialized=JSON.stringify(list);
+            if(JSON.stringify(get(N+'selectedProviders41',null))!==serialized)
+                put(N+'selectedProviders41',list);
+            if(MultiAIChrome.pageState.getItem(N+'selected')!==serialized)
+                MultiAIChrome.pageState.setItem(N+'selected',serialized);
         }
 
         // ======================================
@@ -5078,7 +5081,9 @@
                     card.detail.textContent='Selecione a opção de teste para tentar nesta IA.';
                     card.detail.hidden=false;
                     card.copy.disabled=true;
-                    card.reconnect.disabled=preparing;
+                    card.reconnect.disabled=preparing || !!connectTasks[id];
+                    card.focusWorker.disabled=!config(id)?.token;
+                    card.newChat.disabled=preparing || !!connectTasks[id];
                     continue;
                 }
 
@@ -5118,16 +5123,18 @@
 
                 renderDownloads(id, result?.downloads || []);
 
+                const disconnected=!!config(id)&&!hb&&!connecting;
                 card.detail.textContent = stale
-                    ? 'A aba deixou de responder.'
-                    : result?.detail || '';
+                    ? 'A aba deixou de responder. Confira o site antes de reenviar.'
+                    : [result?.detail,disconnected?'Aba desconectada; use Reconectar ou Abrir aba.':''].filter(Boolean).join(' · ');
 
                 card.detail.hidden = !card.detail.textContent;
 
                 card.copy.disabled = !result?.text && !result?.rich?.tree?.length;
 
-                card.reconnect.disabled =
-                    preparing || isBusy(id);
+                card.reconnect.disabled = preparing || isBusy(id) || !!connectTasks[id];
+                card.newChat.disabled = preparing || isBusy(id) || !!connectTasks[id];
+                card.focusWorker.disabled = !config(id)?.token;
             }
 
             const review = reviews();
@@ -5189,6 +5196,7 @@
             showAudio33();
             $('#clean-mermaid').hidden = !cleanupMermaidCss32(prompt.value).removed;
             $('#clean-mermaid').disabled = preparing || !!recording33 || selected().some(isBusy);
+            for (const el of qs(root, '.choose input[type="checkbox"]')) el.disabled = preparing;
             prompt.disabled = preparing;
             prompt.readOnly = !!recording33;
         }

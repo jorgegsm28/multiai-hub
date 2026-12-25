@@ -126,7 +126,7 @@ const MultiAIChrome=(()=>{
     Promise.resolve().then(cb).then(()=>reply({ok:true}),e=>reply({ok:false,error:errorText(e)}));
     return true;
   });
-  return {ready,hubPage,markWorkerReady(){workerReady=true;},ensureWorker:async(provider,hub,token)=>{await flush();return message('multiAI:ensureWorker',{provider,hub,token});},get role(){return role;},get,set,del,list,listen,unlisten,openWorker,openLink,clipboard,registerMenu,pageState,flush,showError};
+  return {ready,hubPage,markWorkerReady(){workerReady=true;},ensureWorker:async(provider,hub,token)=>{await flush();return message('multiAI:ensureWorker',{provider,hub,token});},focusWorker:async(provider,hub,token)=>{await flush();return message('multiAI:focusWorker',{provider,hub,token});},get role(){return role;},get,set,del,list,listen,unlisten,openWorker,openLink,clipboard,registerMenu,pageState,flush,showError};
 })();
 const GM_getValue=MultiAIChrome.get;
 const GM_setValue=MultiAIChrome.set;

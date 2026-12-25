@@ -11,12 +11,16 @@ const PROVIDERS={
   claude:{url:'https://claude.ai/new',hosts:['claude.ai']},
   grok:{url:'https://grok.com/',hosts:['grok.com','www.grok.com']}
 };
-const validId=v=>typeof v==='string'&&/^[a-f0-9-]{36}$/i.test(v);
+const validId=v=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(v);
 const roleKey=id=>'worker:'+id;
 const configKey=r=>PREFIX+r.hub+'.'+r.provider+'.config';
 const heartbeatKey=r=>PREFIX+r.hub+'.'+r.provider+'.heartbeat';
 const isHub=s=>s.id===chrome.runtime.id&&s.url===HUB_URL&&(s.frameId===0||s.frameId===undefined)&&Number.isInteger(s.tab?.id);
-async function lookupProvider(id){return (Object.hasOwn(PROVIDERS,id)?PROVIDERS[id]:null) || MultiAICustom.read((await chrome.storage.local.get(MultiAICustom.key))[MultiAICustom.key])[id];}
+async function lookupProvider(id){
+  if(Object.hasOwn(PROVIDERS,id))return PROVIDERS[id];
+  const custom=MultiAICustom.read((await chrome.storage.local.get(MultiAICustom.key))[MultiAICustom.key]);
+  return Object.hasOwn(custom,id)?custom[id]:null;
+}
 async function isProvider(s,r) {
   try {const u=new URL(s.url);return s.id===chrome.runtime.id&&s.frameId===0&&u.protocol==='https:'&&(await lookupProvider(r.provider))?.hosts.includes(u.hostname);}
   catch{return false;}
@@ -100,13 +104,22 @@ async function ensureWorker(message,sender){
   const {hub,provider,token}=message;
   const role={hub,provider,token};
   const p=await lookupProvider(provider);
-  if(!validId(hub)||!validId(token)||!p?.custom)throw Error('Conexão personalizada inválida.');
+  if(!validId(hub)||!validId(token)||!p)throw Error('Conexão inválida.');
   if((await chrome.storage.local.get(configKey(role)))[configKey(role)]?.token!==token)throw Error('Conexão expirada.');
-  const lock=hub+':'+provider;
+  const lock=hub+':'+provider+':'+token;
   if(recovering.has(lock))return recovering.get(lock);
   const task=(async()=>{
     const entries=await chrome.storage.session.get(null);
     const matches=Object.entries(entries).filter(([k,r])=>/^worker:\d+$/.test(k)&&r?.hub===hub&&r.provider===provider&&r.token===token);
+    const jobKey=PREFIX+hub+'.'+provider+'.job',resultKey=PREFIX+hub+'.'+provider+'.result';
+    async function assertNoUnresolvedJob(){
+      const state=await chrome.storage.local.get([configKey(role),jobKey,resultKey,heartbeatKey(role)]);
+      if(state[configKey(role)]?.token!==token)throw Error('Conexão modificada. Tente novamente.');
+      const job=state[jobKey],result=state[resultKey],heartbeat=state[heartbeatKey(role)];
+      if((job?.token===token&&!(result?.token===token&&result.job===job.id&&['done','error','uncertain','cancelled'].includes(result.status))) ||
+         (heartbeat?.token===token&&heartbeat.busy&&Date.now()-heartbeat.time<90000))
+        throw Error('Envio anterior sem confirmação ou aba ocupada. Confira a aba antes de iniciar outra conversa.');
+    }
     for(const [k] of matches){
       const id=Number(k.slice(7));
       const tab=await chrome.tabs.get(id).catch(()=>null);
@@ -115,20 +128,38 @@ async function ensureWorker(message,sender){
       if(u.protocol!=='https:'||!p.hosts.includes(u.hostname))throw Error('A aba vinculada mudou de domínio. Reconecte manualmente.');
       const ping=async()=>{const r=await chrome.tabs.sendMessage(id,{type:'multiAI:ping'},{frameId:0}).catch(()=>null);return r?.ok&&r.active&&r.worker&&r.role?.token===token&&r.role?.hub===hub&&r.role?.provider===provider;};
       const wait=async(ms)=>{const end=Date.now()+ms;do{if(await ping())return true;await new Promise(r=>setTimeout(r,350));}while(Date.now()<end);return false;};
-      if(await wait(tab.status==='loading'?12000:1200))return {tabId:id,recovered:false};
+      if(await wait(tab.status==='loading'?12000:1200)){await assertNoUnresolvedJob();return {tabId:id,recovered:false};}
       // Só chamado antes de um novo envio, nunca para repetir um clique anterior.
-      const jobKey=PREFIX+hub+'.'+provider+'.job',resultKey=PREFIX+hub+'.'+provider+'.result';
-      const state=await chrome.storage.local.get([jobKey,resultKey]);
-      const job=state[jobKey],result=state[resultKey];
-      if(job?.token===token&&!(result?.job===job.id&&['done','error','uncertain','cancelled','timeout'].includes(result.status)))throw Error('Envio anterior sem confirmação. Confira a aba antes de reconectar.');
+      await assertNoUnresolvedJob();
       await chrome.tabs.reload(id);
       if(await wait(18000))return {tabId:id,recovered:true};
       throw Error('A aba existente não respondeu após recarregar. Confira a permissão e o login.');
     }
+    await assertNoUnresolvedJob();
     return {missing:true};
   })();
   recovering.set(lock,task);
   try{return await task;}finally{recovering.delete(lock);}
+}
+// Abre somente a aba vinculada à conexão atual, sem reenviar ou recarregar.
+async function focusWorker(message,sender){
+  if(!isHub(sender))throw Error('Origem não autorizada.');
+  const {hub,provider,token}=message, role={hub,provider,token};
+  const p=await lookupProvider(provider);
+  if(!validId(hub)||!validId(token)||!p||(await chrome.storage.local.get(configKey(role)))[configKey(role)]?.token!==token)
+    throw Error('Conexão expirada.');
+  const entries=await chrome.storage.session.get(null);
+  for(const [k,r] of Object.entries(entries)){
+    if(!/^worker:\d+$/.test(k)||r?.hub!==hub||r.provider!==provider||r.token!==token)continue;
+    const tab=await chrome.tabs.get(Number(k.slice(7))).catch(()=>null);
+    if(!tab)continue;
+    const u=new URL(tab.pendingUrl||tab.url);
+    if(u.protocol!=='https:'||!p.hosts.includes(u.hostname))continue;
+    await chrome.tabs.update(tab.id,{active:true});
+    await chrome.windows.update(tab.windowId,{focused:true});
+    return {tabId:tab.id};
+  }
+  throw Error('A aba vinculada não está disponível. Use Reconectar ou Nova conversa.');
 }
 // Recupera apenas o PNG/artefato visual de um job Gemini ativo.
 // Nenhum cookie, token de conta ou credencial é enviado.
@@ -179,6 +210,7 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
     switch(message.type){
       case 'multiAI:role': return {role:await roleFor(sender)};
       case 'multiAI:ensureWorker': return await ensureWorker(message,sender);
+      case 'multiAI:focusWorker': return await focusWorker(message,sender);
       case 'multiAI:openWorker': return await openWorker(message,sender);
       case 'multiAI:geminiArtifact35': return await geminiArtifact35(message,sender);
       case 'multiAI:openLink': {

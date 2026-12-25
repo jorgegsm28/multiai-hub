@@ -8,7 +8,7 @@ O MultiAI Hub funciona no navegador e não tem servidor próprio, anúncios, tel
 - Ditado local é preferido. Caso o usuário autorize o modo on-line, a fala pode ser processada pelo serviço de reconhecimento do navegador. O Hub só envia o texto transcrito às IAs depois de o usuário clicar em Enviar.
 - A permissão de armazenamento sem limite padrão permite preservar imagens e arquivos temporários maiores. A permissão de área de transferência serve para copiar as respostas ou o diagnóstico. O menu de contexto disponibiliza o diagnóstico.
 - Limpar remove do painel os dados das IAs selecionadas; anexos temporários são limpos pelo motor após uso ou expiração. Remover a extensão pelo Chrome apaga o seu armazenamento local, mas não as conversas que já foram enviadas aos provedores.
-- Não há sincronização de histórico pelo Hub entre computadores.
+- Não há sincronização de histórico pelo Hub entre computadores. A seleção de IAs permanece no armazenamento local, mesmo quando o painel é fechado. IAs personalizadas recém-adicionadas ficam desmarcadas até seleção explícita.
 
 ## Verificação opcional de atualizações (v3.6)
 - O verificador permanece desativado até você autorizar a consulta ao domínio api.github.com no painel Atualizações. Quando ativo, consulta somente os metadados públicos do lançamento mais recente do repositório indicado (por padrão, jorgegsm28/multiai-hub).
